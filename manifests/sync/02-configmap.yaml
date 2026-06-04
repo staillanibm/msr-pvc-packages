@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: msr-packages-config
+  labels:
+    app: msr
+data:
+  # Git identity configuration
+  gitconfig: |
+    [user]
+        name = Stéphane Tailland
+        email = stephane.tailland@ibm.com
+    [init]
+        defaultBranch = main
+  
+  # List of Git repositories containing packages
+  # Each repository represents one package and will be copied to the PVC
+  # The repository name (without .git) will be used as the package name
+  repositories.json: |
+    {
+      "repositories": [
+        {
+          "url": "https://github.com/staillanibm/sttTestPackage",
+          "branch": "main"
+        },
+        {
+          "url": "https://github.com/staillanibm/sttObservability",
+          "branch": "emo"
+        }
+      ]
+    }

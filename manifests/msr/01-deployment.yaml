@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: msr
+    app.kubernetes.io/name: microservicesruntime
+  name: msr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: msr
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: msr
+    spec:
+      imagePullSecrets:
+        - name: wm-regcred
+      containers:
+        - image: ibmwebmethods.azurecr.io/webmethods-microservicesruntime:11.1.0.9
+          name: msr
+          volumeMounts:
+            # Mount each package from PVC as a subdirectory
+            # Add one volumeMount per package (repo name without .git)
+            # Example: sttTestPackage repo -> /opt/softwareag/IntegrationServer/packages/sttTestPackage
+            - name: msr-packages
+              mountPath: /opt/softwareag/IntegrationServer/packages/sttTestPackage
+              subPath: sttTestPackage
+              readOnly: true
+            - name: msr-packages
+              mountPath: /opt/softwareag/IntegrationServer/packages/sttObservability
+              subPath: sttObservability
+              readOnly: true
+            # Add more package mounts here as needed:
+            # - name: msr-packages
+            #   mountPath: /opt/softwareag/IntegrationServer/packages/YourPackageName
+            #   subPath: YourPackageName
+            #   readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: 5555
+            initialDelaySeconds: 30
+            periodSeconds: 5
+            failureThreshold: 18
+          livenessProbe:
+            tcpSocket:
+              port: 5555
+            failureThreshold: 3
+            initialDelaySeconds: 120
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 1
+          ports:
+            - name: http
+              containerPort: 5555
+              protocol: TCP
+            - name: https
+              containerPort: 5543
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 300m
+              memory: 500Mi
+            limits:
+              cpu: 1000m
+              memory: 2000Mi
+      volumes:
+        # Mount the PVC containing packages from Git
+        - name: msr-packages
+          persistentVolumeClaim:
+            claimName: msr-packages-pvc

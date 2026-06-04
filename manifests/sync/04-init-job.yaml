@@ -1,0 +1,171 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: msr-packages-sync
+  labels:
+    app: msr
+spec:
+  template:
+    metadata:
+      labels:
+        app: msr-packages-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: git-client
+        image: alpine/git:latest
+        imagePullPolicy: Always
+        env:
+        # Point to the ConfigMap-mounted gitconfig file
+        - name: GIT_CONFIG_SYSTEM
+          value: /etc/git-config/gitconfig
+        # Direct SSH key authentication
+        - name: GIT_SSH_COMMAND
+          value: "ssh -i /etc/git-secrets/ssh-private-key -o UserKnownHostsFile=/etc/git-secrets/ssh-known-hosts -o StrictHostKeyChecking=yes"
+        volumeMounts:
+        # Mount the PVC where packages will be stored
+        - name: packages
+          mountPath: /packages
+        # Mount Git configuration from ConfigMap
+        - name: git-config
+          mountPath: /etc/git-config
+          readOnly: true
+        # Mount Git secrets (SSH keys)
+        - name: git-secrets
+          mountPath: /etc/git-secrets
+          readOnly: true
+        # Mount repositories configuration
+        - name: repositories-config
+          mountPath: /etc/repositories
+          readOnly: true
+        command:
+        - /bin/sh
+        - -c
+        - |
+          set -e
+          
+          echo "Starting MSR packages synchronization..."
+          
+          # Ensure the packages directory exists
+          mkdir -p /packages
+          
+          # Read repositories configuration
+          REPOS_FILE="/etc/repositories/repositories.json"
+          
+          if [ ! -f "$REPOS_FILE" ]; then
+            echo "Error: repositories.json not found at $REPOS_FILE"
+            exit 1
+          fi
+          
+          echo "Reading repositories configuration..."
+          
+          # Parse JSON and process each repository
+          REPO_COUNT=$(cat "$REPOS_FILE" | grep -o '"url"' | wc -l)
+          echo "Found $REPO_COUNT repositories to process"
+          
+          # Create a temporary directory for cloning
+          TEMP_DIR="/tmp/git-repos"
+          mkdir -p "$TEMP_DIR"
+          
+          # Track all packages from Git to identify orphaned packages later
+          SYNCED_PACKAGES_FILE="/tmp/synced_packages.txt"
+          > "$SYNCED_PACKAGES_FILE"
+          
+          # Simple JSON parsing without jq
+          # Extract URLs and branches
+          cat "$REPOS_FILE" | grep -E '"url"|"branch"' | while read line; do
+            if echo "$line" | grep -q '"url"'; then
+              URL=$(echo "$line" | sed 's/.*"url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
+              echo "Processing repository: $URL"
+              
+              # Read next line for branch
+              read branch_line
+              
+              BRANCH=$(echo "$branch_line" | sed 's/.*"branch"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
+              
+              # Generate package name from repository name
+              REPO_NAME=$(basename "$URL" .git)
+              CLONE_DIR="$TEMP_DIR/$REPO_NAME"
+              
+              echo "  Branch: $BRANCH"
+              echo "  Package name: $REPO_NAME"
+              echo "  Clone directory: $CLONE_DIR"
+              
+              # Clone the repository
+              if git clone --depth 1 --branch "$BRANCH" "$URL" "$CLONE_DIR"; then
+                echo "  Successfully cloned $URL"
+                
+                # Each repository IS a package - copy entire repo as package
+                PACKAGE_NAME="$REPO_NAME"
+                TARGET_DIR="/packages/$PACKAGE_NAME"
+                
+                echo "  Syncing package: $PACKAGE_NAME"
+                
+                # Remove existing package to ensure clean sync
+                if [ -d "$TARGET_DIR" ]; then
+                  echo "    Removing existing package: $PACKAGE_NAME"
+                  rm -rf "$TARGET_DIR"
+                fi
+                
+                # Copy the entire repository as a package
+                cp -r "$CLONE_DIR" "$TARGET_DIR"
+                echo "    Package $PACKAGE_NAME synchronized"
+                
+                # Track this package as synced
+                echo "$PACKAGE_NAME" >> "$SYNCED_PACKAGES_FILE"
+              else
+                echo "  Error: Failed to clone $URL"
+                exit 1
+              fi
+              
+              # Clean up clone directory
+              rm -rf "$CLONE_DIR"
+            fi
+          done
+          
+          # Clean up orphaned packages (packages in PVC but not in any Git repo)
+          echo "Checking for orphaned packages..."
+          if [ -f "$SYNCED_PACKAGES_FILE" ]; then
+            for existing_package in /packages/*; do
+              if [ -d "$existing_package" ]; then
+                PACKAGE_NAME=$(basename "$existing_package")
+                if ! grep -q "^${PACKAGE_NAME}$" "$SYNCED_PACKAGES_FILE"; then
+                  echo "  Removing orphaned package: $PACKAGE_NAME"
+                  rm -rf "$existing_package"
+                fi
+              fi
+            done
+          fi
+          
+          echo "Package synchronization completed successfully"
+          echo "Packages in /packages:"
+          ls -la /packages/
+      volumes:
+      # PVC for storing packages
+      - name: packages
+        persistentVolumeClaim:
+          claimName: msr-packages-pvc
+      # ConfigMap with Git configuration
+      - name: git-config
+        configMap:
+          name: msr-packages-config
+          items:
+          - key: gitconfig
+            path: gitconfig
+      # Secret with SSH keys
+      - name: git-secrets
+        secret:
+          secretName: msr-packages-git-secrets
+          defaultMode: 0400
+          items:
+          - key: ssh-private-key
+            path: ssh-private-key
+          - key: ssh-known-hosts
+            path: ssh-known-hosts
+      # ConfigMap with repositories list
+      - name: repositories-config
+        configMap:
+          name: msr-packages-config
+          items:
+          - key: repositories.json
+            path: repositories.json

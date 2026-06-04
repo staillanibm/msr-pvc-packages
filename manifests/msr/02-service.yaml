@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: msr
+  name: msr
+spec:
+  ports:
+    - name: http
+      port: 5555
+      protocol: TCP
+      targetPort: 5555
+    - name: https
+      port: 5543
+      protocol: TCP
+      targetPort: 5543
+  selector:
+    app: msr
+  type: ClusterIP
