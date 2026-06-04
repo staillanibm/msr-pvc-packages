@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-shared-pv
+  labels:
+    type: nfs
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  # NFS mount options for optimal performance and reliability
+  mountOptions:
+    - hard              # Hard mount (recommended for production)
+    - nfsvers=4.1       # Use NFSv4.1 protocol
+    - rsize=1048576     # Read buffer size (1MB)
+    - wsize=1048576     # Write buffer size (1MB)
+    - timeo=600         # Timeout in deciseconds (60 seconds)
+    - retrans=2         # Number of retransmissions
+  nfs:
+    # Replace with your NFS server details
+    server: 10.10.10.201
+    path: /exports/shared
+

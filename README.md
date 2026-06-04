@@ -13,11 +13,12 @@ Instead of building custom images for each microservice, this solution allows in
 
 ## Architecture
 
-1. **PVC**: Persistent storage for webMethods packages
+1. **PVC (Packages)**: Persistent storage for webMethods packages synchronized from Git
 2. **ConfigMap**: Git identity configuration and list of Git repositories containing packages
 3. **Secrets**: SSH keys and credentials for Git authentication
 4. **Kubernetes Job**: Synchronizes the PVC with packages from Git
-5. **MSR Deployment**: Mounts the PVC to access packages
+5. **NFS Storage (Optional)**: Shared storage for test data or alternative package storage
+6. **MSR Deployment**: Mounts both package PVC and NFS storage
 
 ## Project Structure
 
@@ -31,9 +32,13 @@ Instead of building custom images for each microservice, this solution allows in
     │   ├── 02-configmap.yaml          # Git config and repositories list
     │   ├── 03-secrets.yaml.example    # Template for Git secrets
     │   └── 04-init-job.yaml           # Synchronization Job
-    └── msr/                           # MSR deployment
-        ├── 01-deployment.yaml         # MSR deployment with PVC mount
-        └── 02-service.yaml            # MSR service
+    ├── msr/                           # MSR deployment
+    │   ├── service-account.yaml       # Service account for MSR
+    │   ├── 01-deployment.yaml         # MSR deployment with PVC and NFS mounts
+    │   └── 02-service.yaml            # MSR service
+    └── nfs/                           # NFS storage (optional)
+        ├── 01-pv.yaml                 # NFS PersistentVolume
+        └── 02-pvc.yaml                # NFS PersistentVolumeClaim
 ```
 
 ## Setup Instructions
@@ -163,3 +168,35 @@ The synchronization process will:
 - Remove packages that are no longer present in any configured Git repository
 
 **Note**: MSR pods will automatically pick up the updated packages on restart.
+
+
+
+## NFS Shared Storage (Optional)
+
+This project includes optional NFS storage configuration for additional use cases beyond Git-synchronized packages.
+
+### Use Cases
+
+1. **Test Data Storage**: Mount shared test data files accessible by multiple MSR instances
+2. **Alternative Package Storage**: Use NFS instead of Git synchronization for packages (simpler but less automated)
+3. **Shared Configuration**: Store shared configuration files across MSR deployments
+4. **File Exchange**: Enable file-based integration between microservices
+
+### Setup
+
+**Quick Start:**
+
+1. Configure NFS server (on bastion or external server)
+2. Edit PV with your NFS server details:
+   ```bash
+   # Edit manifests/nfs/01-pv.yaml
+   # Update server and path fields
+   oc apply -f manifests/nfs/01-pv.yaml
+   ```
+
+3. Create PVC:
+   ```bash
+   oc apply -f manifests/nfs/02-pvc.yaml
+   ```
+
+4. The MSR deployment already includes the NFS mount at `/opt/softwareag/shared`

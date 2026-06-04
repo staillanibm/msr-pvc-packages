@@ -42,6 +42,9 @@ spec:
             #   mountPath: /opt/softwareag/IntegrationServer/packages/YourPackageName
             #   subPath: YourPackageName
             #   readOnly: true
+            # Mount NFS shared storage
+            - name: nfs-shared
+              mountPath: /opt/softwareag/shared
           readinessProbe:
             tcpSocket:
               port: 5555
@@ -75,3 +78,7 @@ spec:
         - name: msr-packages
           persistentVolumeClaim:
             claimName: msr-packages-pvc
+        # Mount NFS shared storage
+        - name: nfs-shared
+          persistentVolumeClaim:
+            claimName: nfs-shared-pvc
